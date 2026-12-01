@@ -14,8 +14,9 @@ const roundLabel = document.querySelector('#roundLabel');
 const actionButton = document.querySelector('#actionButton');
 const powerSlider = document.querySelector('#powerSlider');
 const powerValue = document.querySelector('#powerValue');
-const commentary = document.querySelector('#commentary');
-const commentaryVoiceStatus = document.querySelector('#commentaryVoiceStatus');
+const difficultyOptions = [...document.querySelectorAll('[data-difficulty]')];
+const settingsDialog = document.querySelector('#settingsDialog');
+const soundButton = document.querySelector('#soundButton');
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color('#122019');
@@ -154,12 +155,13 @@ const modelLoadingText=loading.querySelector('span:last-child');
 actionButton.disabled=true;modelLoadingText.textContent='LOADING MATCH PLAYERS';
 Promise.all([new GLTFLoader().loadAsync('./assets/professional-soccer-standing.glb'),new GLTFLoader().loadAsync('./assets/professional-soccer-kicking.glb')]).then(([standing,kicking])=>{
   for(const [actor,hue] of [[striker,220],[opponentStriker,0],[keeper,105]]){actor.userData.idleModel=makeDressedModel(standing.scene,hue);actor.userData.kickModel=makeDressedModel(kicking.scene,hue);setActorPose(actor,'idle');}
-  actionButton.disabled=false;loading.classList.add('hidden');setTimeout(()=>loading.remove(),450);commentate('ready');setPhase('player-aim');
+  actionButton.disabled=false;loading.classList.add('hidden');setTimeout(()=>loading.remove(),450);setPhase('player-aim');
 }).catch(error=>{console.error('Unable to load footballer models',error);modelLoadingText.textContent='PLAYER MODEL DID NOT LOAD';statusText.textContent='CHECK THE LOCAL SERVER';commentate('loadError');});
 
 const raycaster=new THREE.Raycaster();const pointer=new THREE.Vector2();const target=new THREE.Vector3(0,1.5,gz);const aimMarker=new THREE.Group();
 const ring=new THREE.Mesh(new THREE.RingGeometry(.1,.13,32),new THREE.MeshBasicMaterial({color:'#d5ff75',side:THREE.DoubleSide}));aimMarker.add(ring);const dot=new THREE.Mesh(new THREE.CircleGeometry(.045,20),new THREE.MeshBasicMaterial({color:'#d5ff75',side:THREE.DoubleSide}));dot.position.z=.005;aimMarker.add(dot);scene.add(aimMarker);aimMarker.position.copy(target);aimMarker.visible=true;
-let playerScore=0,keeperScore=0,shot=0,phase='player-aim',animation=null,soundOn=true,toastTimer,saveLocked=false,hasAimed=false;
+let playerScore=0,keeperScore=0,shot=0,team='player',suddenDeath=false,phase='player-aim',animation=null,soundOn=true,toastTimer,saveLocked=false,hasAimed=false;
+let difficulty='easy';try{difficulty=localStorage.getItem('penaltyMasterDifficulty')==='tough'?'tough':'easy';}catch{}
 let audioContext,crowdGain,chantGain,noiseBuffer,crowdSource,chantOscillators=[],crowdPulseTimer,cheerTimer;
 const ksLines={
   ready:'وُچیو! یِیہ شاٹ آو۔',
@@ -175,10 +177,10 @@ const ksLines={
   lose:'فائنل سیٹی! اے آئی ٹیم چھِ شوٹ آؤٹ جیتان۔',
   loadError:'پلیئر لوڈ گژھِ نہٕ۔ وی ایس کوڈ منز لائیو سرور شروع کٔریو۔'
 };
-let commentaryTimer,ksVoice=null;
-function selectKashmiriVoice(){if(!('speechSynthesis'in window))return null;const voices=speechSynthesis.getVoices();ksVoice=voices.find(v=>/^ks([_-]|$)/i.test(v.lang))||null;commentaryVoiceStatus.textContent=ksVoice?'کشمیری آواز فعال':'کشمیری آڈیو اِتھ ڈیوائسَس پٮ۪ٹھ دستیاب چھِ نہٕ — کیپشن چھِ آن';return ksVoice;}
-if('speechSynthesis'in window){selectKashmiriVoice();speechSynthesis.addEventListener('voiceschanged',selectKashmiriVoice);}else{commentaryVoiceStatus.textContent='کشمیری آڈیو اِتھ ڈیوائسَس پٮ۪ٹھ دستیاب چھِ نہٕ — کیپشن چھِ آن';}
-function commentate(key){const line=ksLines[key]||ksLines.ready;commentary.textContent=line;commentary.classList.add('show');clearTimeout(commentaryTimer);commentaryTimer=setTimeout(()=>commentary.classList.remove('show'),4200);if(ksVoice&&'speechSynthesis'in window){speechSynthesis.cancel();const utterance=new SpeechSynthesisUtterance(line);utterance.voice=ksVoice;utterance.lang=ksVoice.lang;utterance.rate=.9;utterance.pitch=.95;speechSynthesis.speak(utterance);}}
+let ksVoice=null;
+function selectKashmiriVoice(){if(!('speechSynthesis'in window))return null;ksVoice=speechSynthesis.getVoices().find(v=>/^ks([_-]|$)/i.test(v.lang))||null;return ksVoice;}
+if('speechSynthesis'in window){selectKashmiriVoice();speechSynthesis.addEventListener('voiceschanged',selectKashmiriVoice);}
+function commentate(key){const line=ksLines[key];if(!line||!ksVoice||!('speechSynthesis'in window))return;speechSynthesis.cancel();const utterance=new SpeechSynthesisUtterance(line);utterance.voice=ksVoice;utterance.lang=ksVoice.lang;utterance.rate=.9;utterance.pitch=.95;speechSynthesis.speak(utterance);}
 function startCrowdAudio(){
   if(!soundOn)return;
   try{
@@ -195,25 +197,78 @@ function startCrowdAudio(){
 function crowdCheer(){if(!soundOn)return;startCrowdAudio();if(!audioContext||!crowdGain)return;const now=audioContext.currentTime;crowdGain.gain.setTargetAtTime(.095,now,.07);setTimeout(()=>{if(soundOn&&crowdGain){const t=audioContext.currentTime;crowdGain.gain.setTargetAtTime(.025,t,.7);}},1300);}
 function beep(freq=500,duration=.09,type='sine'){if(!soundOn)return;try{audioContext??=new(window.AudioContext||window.webkitAudioContext)();const osc=audioContext.createOscillator(),gain=audioContext.createGain();osc.type=type;osc.frequency.value=freq;gain.gain.setValueAtTime(.045,audioContext.currentTime);gain.gain.exponentialRampToValueAtTime(.001,audioContext.currentTime+duration);osc.connect(gain);gain.connect(audioContext.destination);osc.start();osc.stop(audioContext.currentTime+duration);}catch{}}
 function showToast(text){toast.textContent=text;toast.classList.add('show');clearTimeout(toastTimer);toastTimer=setTimeout(()=>toast.classList.remove('show'),1000);}
-function updateHud(){playerScoreEl.textContent=playerScore;keeperScoreEl.textContent=keeperScore;shotsText.textContent=`ROUND ${shot+1} / 5`;roundLabel.textContent=shot<5?`ROUND ${shot+1} OF 5`:`SUDDEN DEATH`;document.querySelectorAll('#shotTrack i').forEach((el,i)=>{el.className=i<shot?(el.dataset.result||''):(i===shot%5?'active':'');});}
-function aimAt(event){if(!['player-aim','ai-flight'].includes(phase)||saveLocked)return;const rect=renderer.domElement.getBoundingClientRect();pointer.x=((event.clientX-rect.left)/rect.width)*2-1;pointer.y=-((event.clientY-rect.top)/rect.height)*2+1;raycaster.setFromCamera(pointer,camera);const plane=new THREE.Plane(new THREE.Vector3(0,0,1),-gz);const hit=new THREE.Vector3();if(raycaster.ray.intersectPlane(plane,hit)){target.set(THREE.MathUtils.clamp(hit.x,-4.05,4.05),THREE.MathUtils.clamp(hit.y,.25,2.85),gz);if(phase==='ai-flight')hasAimed=true;aimMarker.position.copy(target);aimMarker.visible=true;aimHint.classList.add('hidden');}}
-renderer.domElement.addEventListener('pointermove',aimAt);
-renderer.domElement.style.touchAction='none';
+function updateHud(){
+  playerScoreEl.textContent=playerScore;keeperScoreEl.textContent=keeperScore;
+  const label=suddenDeath?'SUDDEN DEATH':`${team==='player'?'YOU':'UMAR'} · SHOT ${shot+1} / 5`;
+  shotsText.textContent=label;roundLabel.textContent=suddenDeath?'SUDDEN DEATH':`${team==='player'?'YOU':'UMAR'} · ${shot+1}/5`;
+}
+function aimAt(event){
+  if(!['player-aim','ai-flight'].includes(phase)||saveLocked)return;
+  const rect=renderer.domElement.getBoundingClientRect();pointer.x=((event.clientX-rect.left)/rect.width)*2-1;pointer.y=-((event.clientY-rect.top)/rect.height)*2+1;raycaster.setFromCamera(pointer,camera);
+  const plane=new THREE.Plane(new THREE.Vector3(0,0,1),-gz),hit=new THREE.Vector3();
+  if(raycaster.ray.intersectPlane(plane,hit)){target.set(THREE.MathUtils.clamp(hit.x,-4.05,4.05),THREE.MathUtils.clamp(hit.y,.25,2.85),gz);if(phase==='ai-flight')hasAimed=true;aimMarker.position.copy(target);aimMarker.visible=true;aimHint.classList.add('hidden');}
+}
+renderer.domElement.addEventListener('pointermove',aimAt);renderer.domElement.style.touchAction='none';
 renderer.domElement.addEventListener('pointerleave',event=>{if(event.pointerType==='mouse'&&phase==='player-aim')aimMarker.visible=false;});
 renderer.domElement.addEventListener('pointerenter',()=>{if(['player-aim','ai-flight'].includes(phase))aimMarker.visible=true;});
 renderer.domElement.addEventListener('pointerdown',event=>{if(event.button===0){startCrowdAudio();renderer.domElement.setPointerCapture?.(event.pointerId);aimAt(event);}});
-function setPhase(next){phase=next;const saving=next==='ai-flight';statusText.textContent=next==='player-aim'?'YOUR SHOT':saving?'AI SHOOTING - AIM TO SAVE':'BALL IN PLAY';actionButton.textContent=saving?'DIVE TO SAVE':'SHOOT';actionButton.disabled=!['player-aim','ai-flight'].includes(next);aimHint.innerHTML=saving?'<span class="crosshair-icon">✥</span> PICK WHERE TO DIVE':'<span class="crosshair-icon">✥</span> AIM AT THE GOAL';aimHint.classList.toggle('hidden',next==='player-flight'||next==='ai-wait');aimMarker.visible=['player-aim','ai-flight'].includes(next);}
-function beginPlayerShot(){if(phase!=='player-aim')return;startCrowdAudio();commentate('kick');setPhase('player-flight');setActorPose(striker,'kick');striker.rotation.x=-.25;beep(180,.07,'triangle');const power=Number(powerSlider.value)/100;const end=target.clone();const spread=power*.32;end.x=THREE.MathUtils.clamp(end.x+(Math.random()-.5)*spread,-4.15,4.15);end.y=THREE.MathUtils.clamp(end.y+(Math.random()-.5)*spread,.18,2.95);end.z=gz+.18;const keeperGuess=Math.random()<.68?{x:THREE.MathUtils.clamp(target.x+(Math.random()-.5)*2.5,-3.4,3.4),y:THREE.MathUtils.clamp(target.y+(Math.random()-.5)*1.5,.5,2.4)}:{x:(Math.random()-.5)*2,y:.8+Math.random()};animation={type:'player',start:ball.position.clone(),end,elapsed:0,duration:1.05-power*.42,keeperStart:keeper.position.clone(),keeperEnd:new THREE.Vector3(keeperGuess.x,0,gz+.35),keeperTarget:keeperGuess};}
-function startAiShot(){ball.position.set(0,.25,4.5);setActorPose(striker,'idle');setActorPose(opponentStriker,'kick');striker.visible=false;opponentStriker.visible=true;opponentStriker.rotation.x=-.25;commentate('aiTurn');target.set(0,1.5,gz);aimMarker.position.copy(target);aimMarker.visible=true;saveLocked=false;hasAimed=false;const aiTarget={x:(Math.random()-.5)*7.1,y:.35+Math.random()*2.45};animation={type:'ai',start:ball.position.clone(),end:new THREE.Vector3(aiTarget.x,aiTarget.y,gz+.18),elapsed:0,duration:.8,keeperStart:keeper.position.clone(),keeperEnd:keeper.position.clone(),aiTarget};setPhase('ai-flight');}
-function afterPair(){shot++;updateHud();if(shot>=5&&playerScore!==keeperScore){endGame();return;}if(shot>=5){showToast('SUDDEN DEATH');commentate('suddenDeath');}else commentate('nextRound');setPhase('player-aim');target.set(0,1.5,gz);aimMarker.position.copy(target);aimMarker.visible=true;}
-function finishShot(){const current=animation;animation=null;if(current.type==='player'){const caught=Math.abs(current.keeperTarget.x-current.end.x)<.92&&Math.abs(current.keeperTarget.y-current.end.y)<.7;if(caught){showToast('SAVED BY UMAR');commentate('savedByUmar');crowdCheer();beep(140,.3,'sawtooth');}else{playerScore++;showToast('GOAL!');commentate('goal');crowdCheer();beep(720,.22);setTimeout(()=>beep(920,.25),120);}setTimeout(startAiShot,850);return;}
- const saved=saveLocked&&hasAimed&&Math.abs(target.x-current.aiTarget.x)<1.05&&Math.abs(target.y-current.aiTarget.y)<.78;if(saved){showToast('GREAT SAVE!');commentate('greatSave');crowdCheer();beep(620,.25);}else{keeperScore++;showToast('AI GOAL');commentate('aiGoal');crowdCheer();beep(150,.25,'sawtooth');}setPhase('ai-wait');setTimeout(()=>{keeper.position.set(0,0,gz+.35);keeper.rotation.set(0,0,0);setActorPose(striker,'idle');setActorPose(opponentStriker,'idle');striker.rotation.set(0,Math.PI,0);opponentStriker.rotation.set(0,Math.PI,0);striker.visible=true;opponentStriker.visible=false;ball.position.set(0,.25,4.5);afterPair();},950);}
-function activate(){if(phase==='player-aim'){beginPlayerShot();return;}if(phase==='ai-flight'){saveLocked=true;aimMarker.visible=false;if(animation)animation.keeperEnd.set(target.x,0,gz+.35);statusText.textContent='DIVE COMMITTED';actionButton.disabled=true;beep(300,.08,'triangle');}}
-actionButton.addEventListener('click',activate);powerSlider.addEventListener('input',()=>{powerValue.textContent=`${powerSlider.value}%`;});
-function endGame(){phase='done';actionButton.disabled=true;const win=playerScore>keeperScore;document.querySelector('#resultIcon').textContent=win?'🏆':'🧤';document.querySelector('#resultTitle').textContent=win?'YOU WIN THE SHOOTOUT.':'THE AI WINS.';document.querySelector('#resultMessage').textContent=`Final score: ${playerScore} - ${keeperScore}.`;commentate(win?'win':'lose');crowdCheer();overlay.classList.add('show');overlay.setAttribute('aria-hidden','false');}
-function reset(){playerScore=0;keeperScore=0;shot=0;animation=null;hasAimed=false;ball.position.set(0,.25,4.5);keeper.position.set(0,0,gz+.35);keeper.rotation.set(0,0,0);setActorPose(striker,'idle');setActorPose(opponentStriker,'idle');striker.rotation.set(0,Math.PI,0);opponentStriker.rotation.set(0,Math.PI,0);striker.visible=true;opponentStriker.visible=false;target.set(0,1.5,gz);aimMarker.position.copy(target);aimMarker.visible=true;aimHint.classList.remove('hidden');document.querySelectorAll('#shotTrack i').forEach(e=>{e.className='';delete e.dataset.result;});overlay.classList.remove('show');overlay.setAttribute('aria-hidden','true');setPhase('player-aim');updateHud();}
-document.querySelector('#restartButton').addEventListener('click',reset);document.querySelector('#playAgain').addEventListener('click',reset);document.querySelector('#soundButton').addEventListener('click',e=>{soundOn=!soundOn;e.currentTarget.innerHTML=`♫ <span>SOUND ${soundOn?'ON':'OFF'}</span>`;if(soundOn){startCrowdAudio();beep(550);}else if(audioContext){const now=audioContext.currentTime;crowdGain?.gain.setTargetAtTime(.0001,now,.15);}});
+function setPhase(next){
+  phase=next;const saving=next==='ai-flight';statusText.textContent=next==='player-aim'?'YOUR SHOT':saving?'UMAR SHOOTING · TOUCH TO DIVE':'BALL IN PLAY';
+  actionButton.innerHTML=saving?'DIVE TO SAVE <span aria-hidden="true">↙</span>':'SHOOT <span aria-hidden="true">↗</span>';actionButton.disabled=!['player-aim','ai-flight'].includes(next);actionButton.classList.toggle('is-save',saving);
+  aimHint.textContent=saving?'TOUCH WHERE YOU WILL DIVE':'TOUCH THE GOAL TO AIM';aimHint.classList.toggle('hidden',next==='player-flight'||next==='ai-wait'||next==='done');aimMarker.visible=['player-aim','ai-flight'].includes(next);
+}
+function resetActors(){keeper.position.set(0,0,gz+.35);keeper.rotation.set(0,0,0);setActorPose(striker,'idle');setActorPose(opponentStriker,'idle');striker.rotation.set(0,Math.PI,0);opponentStriker.rotation.set(0,Math.PI,0);striker.visible=true;opponentStriker.visible=false;ball.position.set(0,.25,4.5);ball.rotation.set(0,0,0);target.set(0,1.5,gz);aimMarker.position.copy(target);}
+function advancePlayerShot(){
+  shot++;resetActors();saveLocked=false;hasAimed=false;
+  if(suddenDeath){team='ai';shot=0;updateHud();startAiShot();return;}
+  if(shot>=5){team='ai';shot=0;showToast('YOUR FIVE SHOTS ARE DONE');updateHud();startAiShot();return;}
+  team='player';updateHud();setPhase('player-aim');
+}
+function beginPlayerShot(){
+  if(phase!=='player-aim')return;startCrowdAudio();commentate('kick');setPhase('player-flight');setActorPose(striker,'kick');striker.rotation.x=-.25;beep(180,.07,'triangle');
+  const power=Number(powerSlider.value)/100,end=target.clone(),spread=power*.32;end.x=THREE.MathUtils.clamp(end.x+(Math.random()-.5)*spread,-4.15,4.15);end.y=THREE.MathUtils.clamp(end.y+(Math.random()-.5)*spread,.18,2.95);end.z=gz+.18;
+  const tough=difficulty==='tough',readChance=tough?.82:.4,errorX=tough?1.7:3.1,errorY=tough?1.15:1.85;
+  const keeperGuess=Math.random()<readChance?{x:THREE.MathUtils.clamp(target.x+(Math.random()-.5)*errorX,-3.4,3.4),y:THREE.MathUtils.clamp(target.y+(Math.random()-.5)*errorY,.5,2.4)}:{x:(Math.random()-.5)*2,y:.8+Math.random()};
+  animation={type:'player',start:ball.position.clone(),end,elapsed:0,duration:1.05-power*.42,keeperStart:keeper.position.clone(),keeperEnd:new THREE.Vector3(keeperGuess.x,0,gz+.35),keeperTarget:keeperGuess};
+}
+function startAiShot(){
+  team='ai';updateHud();ball.position.set(0,.25,4.5);setActorPose(striker,'idle');setActorPose(opponentStriker,'kick');striker.visible=false;opponentStriker.visible=true;opponentStriker.rotation.x=-.25;commentate('aiTurn');
+  target.set(0,1.5,gz);aimMarker.position.copy(target);aimMarker.visible=true;saveLocked=false;hasAimed=false;
+  const tough=difficulty==='tough',aiTarget={x:(Math.random()-.5)*(tough?7.8:5.6),y:(tough?.32:.48)+Math.random()*(tough?2.55:1.9)};
+  animation={type:'ai',start:ball.position.clone(),end:new THREE.Vector3(aiTarget.x,aiTarget.y,gz+.18),elapsed:0,duration:tough?.68:1.18,keeperStart:keeper.position.clone(),keeperEnd:keeper.position.clone(),aiTarget};setPhase('ai-flight');
+}
+function finishShot(){
+  const current=animation;animation=null;
+  if(current.type==='player'){
+    const tough=difficulty==='tough',caught=Math.abs(current.keeperTarget.x-current.end.x)<(tough?1.02:.72)&&Math.abs(current.keeperTarget.y-current.end.y)<(tough?.74:.52);
+    if(caught){showToast('SAVED BY UMAR');commentate('savedByUmar');crowdCheer();beep(140,.3,'sawtooth');}else{playerScore++;showToast('GOAL!');commentate('goal');crowdCheer();beep(720,.22);setTimeout(()=>beep(920,.25),120);}
+    updateHud();setTimeout(advancePlayerShot,720);return;
+  }
+  const tough=difficulty==='tough',saved=saveLocked&&hasAimed&&Math.abs(target.x-current.aiTarget.x)<(tough?.8:1.38)&&Math.abs(target.y-current.aiTarget.y)<(tough?.62:.98);
+  if(saved){showToast('GREAT SAVE!');commentate('greatSave');crowdCheer();beep(620,.25);}else{keeperScore++;showToast('UMAR SCORES');commentate('aiGoal');crowdCheer();beep(150,.25,'sawtooth');}
+  setPhase('ai-wait');setTimeout(()=>{
+    resetActors();
+    if(suddenDeath){if(playerScore!==keeperScore){endGame();return;}team='player';shot=0;updateHud();setPhase('player-aim');return;}
+    shot++;
+    if(shot>=5){if(playerScore!==keeperScore){endGame();return;}suddenDeath=true;team='player';shot=0;showToast('SUDDEN DEATH');commentate('suddenDeath');updateHud();setPhase('player-aim');return;}
+    updateHud();setTimeout(startAiShot,420);
+  },820);
+}function activate(){if(phase==='player-aim'){beginPlayerShot();return;}if(phase==='ai-flight'){saveLocked=true;aimMarker.visible=false;if(animation)animation.keeperEnd.set(target.x,0,gz+.35);statusText.textContent='DIVE COMMITTED';actionButton.disabled=true;beep(300,.08,'triangle');}}
+actionButton.addEventListener('click',activate);
+function updatePowerUI(){powerValue.textContent=`${powerSlider.value}%`;const ratio=(Number(powerSlider.value)-25)/75*100;powerSlider.style.background=`linear-gradient(90deg,#d6f579 0 ${ratio}%,#44514a ${ratio}% 100%)`;}
+powerSlider.addEventListener('input',updatePowerUI);
+function setDifficulty(level){difficulty=level==='tough'?'tough':'easy';difficultyOptions.forEach(option=>option.setAttribute('aria-pressed',String(option.dataset.difficulty===difficulty)));try{localStorage.setItem('penaltyMasterDifficulty',difficulty);}catch{}}
+setDifficulty(difficulty);updatePowerUI();updateHud();
+document.querySelector('#settingsButton').addEventListener('click',()=>settingsDialog.showModal());
+document.querySelector('#closeSettings').addEventListener('click',()=>settingsDialog.close());
+document.querySelector('#settingsDone').addEventListener('click',()=>settingsDialog.close());
+difficultyOptions.forEach(option=>option.addEventListener('click',()=>setDifficulty(option.dataset.difficulty)));
+settingsDialog.addEventListener('click',event=>{if(event.target===settingsDialog)settingsDialog.close();});
+function endGame(){phase='done';actionButton.disabled=true;const win=playerScore>keeperScore,draw=playerScore===keeperScore;document.querySelector('#resultIcon').textContent=win?'🏆':draw?'🤝':'🧤';document.querySelector('#resultTitle').textContent=win?'YOU WIN THE SHOOTOUT.':draw?'SHOOTOUT DRAW.':'UMAR WINS THE SHOOTOUT.';document.querySelector('#resultMessage').textContent=`Final score: ${playerScore} - ${keeperScore}.`;commentate(win?'win':draw?'suddenDeath':'lose');crowdCheer();overlay.classList.add('show');overlay.setAttribute('aria-hidden','false');}
+function reset(){playerScore=0;keeperScore=0;shot=0;team='player';suddenDeath=false;animation=null;hasAimed=false;saveLocked=false;resetActors();aimHint.classList.remove('hidden');overlay.classList.remove('show');overlay.setAttribute('aria-hidden','true');setPhase('player-aim');updateHud();}
+document.querySelector('#restartButton').addEventListener('click',reset);document.querySelector('#playAgain').addEventListener('click',reset);
+soundButton.addEventListener('click',()=>{soundOn=!soundOn;document.querySelector('#soundIcon').textContent=soundOn?'♫':'♪';soundButton.setAttribute('aria-label',soundOn?'Mute sound':'Turn sound on');if(soundOn){startCrowdAudio();beep(550);}else if(audioContext){const now=audioContext.currentTime;crowdGain?.gain.setTargetAtTime(.0001,now,.15);if('speechSynthesis'in window)speechSynthesis.cancel();}});
 
 function resize(){const r=wrap.getBoundingClientRect();renderer.setSize(r.width,r.height,false);camera.aspect=r.width/r.height;camera.updateProjectionMatrix();}
-new ResizeObserver(resize).observe(wrap);resize();loading.classList.add('hidden');setTimeout(()=>loading.remove(),450);
+new ResizeObserver(resize).observe(wrap);resize();
 const clock=new THREE.Clock();function animate(){requestAnimationFrame(animate);const dt=Math.min(clock.getDelta(),.05);if(animation){animation.elapsed+=dt;const t=Math.min(animation.elapsed/animation.duration,1);const eased=t*t*(3-2*t);ball.position.lerpVectors(animation.start,animation.end,eased);ball.position.y=THREE.MathUtils.lerp(animation.start.y,animation.end.y,eased)+Math.sin(t*Math.PI)*1.15;ball.rotation.x+=dt*7;ball.rotation.z+=dt*4;keeper.position.lerpVectors(animation.keeperStart,animation.keeperEnd,eased);const diveX=animation.type==='player'?animation.keeperTarget.x:target.x;const lean=diveX>0?-.36:.36;keeper.rotation.z=lean*eased;keeper.rotation.x=-.2*eased;if(t>=1)finishShot();}else{ball.rotation.y+=dt*.35;}renderer.render(scene,camera);}animate();

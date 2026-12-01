@@ -2,12 +2,12 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#07110f" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#081016" />
     <title>Penalty Master — The Final Kick</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700;800;900&family=DM+Sans:wght@400;500;600;700&family=Noto+Naskh+Arabic:wght@500;600;700;800&display=swap" rel="stylesheet" />
+    <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700;800;900&family=DM+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
     <link rel="stylesheet" href="styles.css" />
     <script type="importmap">
       { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/" } }
@@ -15,53 +15,68 @@
     <script type="module" src="game.js"></script>
   </head>
   <body>
-    <main class="game-shell">
+    <main class="game-screen">
+      <section class="scene-wrap" id="sceneWrap" aria-label="Penalty shootout. Touch the goal to aim.">
+        <div class="loading" id="loading"><span class="loader-ball">⚽</span><span>PREPARING THE STADIUM</span></div>
+        <div class="scene-vignette" aria-hidden="true"></div>
+        <div class="aim-hint" id="aimHint"><span class="aim-dot"></span> TOUCH THE GOAL TO AIM</div>
+      </section>
+
       <header class="topbar">
-        <a class="brand" href="#" aria-label="Penalty Master home"><span class="brand-mark">PM</span><span>PENALTY<span class="brand-light">MASTER</span></span></a>
-        <div class="match-label"><span class="live-dot"></span> FINAL · PENALTY SHOOTOUT</div>
-        <button class="sound-button" id="soundButton" aria-label="Toggle sound" title="Toggle sound">♫ <span>SOUND ON</span></button>
+        <a class="brand" href="#" aria-label="Penalty Master"><span class="brand-mark">PM</span><span class="brand-name">PENALTY<span>MASTER</span></span></a>
+        <div class="score-panel" aria-label="Shootout score">
+          <div class="score-team"><span class="team-label">YOU</span><strong id="playerScore">0</strong></div>
+          <span class="score-separator">:</span>
+          <div class="score-team"><strong id="keeperScore">0</strong><span class="team-label">UMAR</span></div>
+          <span class="score-round" id="roundLabel">ROUND 1 / 5</span>
+        </div>
+        <div class="top-actions">
+          <span class="live-label"><i></i> SHOOTOUT</span>
+          <button class="icon-button" id="settingsButton" type="button" aria-label="Settings" title="Settings"><span class="settings-glyph">⚙</span></button>
+          <button class="icon-button sound-button" id="soundButton" type="button" aria-label="Toggle sound" title="Toggle sound"><span id="soundIcon">♫</span></button>
+        </div>
       </header>
 
-      <section class="game-layout" aria-label="Penalty shootout game">
-        <div class="pitch-panel">
-          <div class="stadium-glow"></div>
-          <div class="pitch-topline"><span>CHAMPIONS CUP</span><span id="roundLabel">ROUND 1 OF 5</span></div>
-          <div class="scene-wrap" id="sceneWrap">
-            <div class="loading" id="loading"><span class="loader-ball">⚽</span><span>PREPARING THE PITCH</span></div>
-            <div class="aim-hint" id="aimHint"><span class="crosshair-icon">✥</span> AIM AT THE GOAL</div>
-            <div class="commentary-banner" id="commentary" lang="ks" dir="rtl" aria-live="polite">وُچیو! یِیہ شوٹ آؤٹ شروع گژھِ۔</div>
-            <div class="commentary-voice-status" id="commentaryVoiceStatus" aria-live="polite"></div>
-          </div>
-          <div class="pitch-footer"><span><i class="keycap">TOUCH / MOUSE</i> AIM</span><span><i class="keycap">BUTTON</i> SHOOT / DIVE</span></div>
-        </div>
+      <div class="match-status" aria-live="polite">
+        <span class="status-kicker" id="statusText">YOUR SHOT</span>
+        <span class="status-divider"></span>
+        <span id="shotsText">ROUND 1 / 5</span>
+      </div>
 
-        <aside class="side-panel">
-          <div class="match-card">
-            <div class="card-kicker">UMAR · AI GOALKEEPER</div>
-            <h1>BE THE<br /><em>HERO.</em></h1>
-            <p class="intro">Shoot past Umar, then defend your goal. Five rounds in a roaring stadium.</p>
-            <div class="scoreboard">
-              <div class="team-row"><div class="team-badge player-badge">YOU</div><span class="team-name">YOUR TEAM</span><strong id="playerScore">0</strong></div>
-              <div class="score-divider"><span>VS</span><span class="score-dashes">— — — — —</span></div>
-              <div class="team-row"><div class="team-badge keeper-badge">AI</div><span class="team-name">AI TEAM</span><strong id="keeperScore">0</strong></div>
-            </div>
-            <div class="shot-track" id="shotTrack" aria-label="Five shot markers"><i class="active"></i><i></i><i></i><i></i><i></i></div>
-            <div class="status-row"><span id="statusText">YOUR TURN</span><span id="shotsText">SHOT 1 / 5</span></div>
-          </div>
-          <div class="controls-card">
-            <div class="section-title"><span class="tiny-star">✦</span> HOW TO PLAY</div>
-            <div class="control-step"><span class="step-number">01</span><span>Tap or point at the goal to choose your direction.</span></div>
-            <div class="control-step"><span class="step-number">02</span><span>Set shot power, then press SHOOT.</span></div>
-            <div class="control-step"><span class="step-number">03</span><span>When the AI shoots, aim and press DIVE to save.</span></div>
-            <label class="power-control" for="powerSlider"><span>SHOT POWER</span><span id="powerValue">65%</span><input id="powerSlider" type="range" min="25" max="100" value="65" /></label>
-          </div>
-          <button class="action-button" id="actionButton" type="button">SHOOT <span>↗</span></button>
-          <button class="restart-button" id="restartButton"><span>↻</span> RESTART SHOOTOUT</button>
-        </aside>
+      <section class="control-dock" aria-label="Shot controls">
+        <div class="dock-topline"><span class="control-label">AIM WITH TOUCH</span><span>THEN TAKE YOUR SHOT</span></div>
+        <div class="dock-controls">
+          <label class="power-control" for="powerSlider">
+            <span class="power-heading"><span>POWER</span><strong id="powerValue">65%</strong></span>
+            <input id="powerSlider" type="range" min="25" max="100" value="65" aria-label="Shot power" />
+          </label>
+          <button class="action-button" id="actionButton" type="button" disabled>SHOOT <span aria-hidden="true">↗</span></button>
+        </div>
       </section>
-      <footer class="page-footer"><span>✦ &nbsp; EVERY SHOT TELLS A STORY</span><span>MADE FOR THE BIG MOMENT &nbsp; ✦</span></footer>
+
+      <button class="restart-button" id="restartButton" type="button" title="Restart shootout">↻ <span>RESTART</span></button>
+
+      <div class="result-overlay" id="resultOverlay" aria-hidden="true">
+        <div class="result-card" role="dialog" aria-modal="true" aria-labelledby="resultTitle">
+          <span class="result-icon" id="resultIcon">🏆</span>
+          <div class="result-kicker">SHOOTOUT COMPLETE</div>
+          <h1 id="resultTitle">WHAT A FINISH.</h1>
+          <p id="resultMessage">You kept your cool when it mattered.</p>
+          <button id="playAgain" type="button">PLAY AGAIN <span>↗</span></button>
+        </div>
+      </div>
+
+      <div class="toast" id="toast" aria-live="polite"></div>
+
+      <dialog class="settings-dialog" id="settingsDialog" aria-labelledby="settingsTitle">
+        <div class="settings-head"><div><span class="settings-eyebrow">MATCH SETUP</span><h2 id="settingsTitle">Game settings</h2></div><button class="close-settings" id="closeSettings" type="button" aria-label="Close settings">×</button></div>
+        <p class="settings-copy">Choose how challenging the shootout should be.</p>
+        <div class="difficulty-options" role="group" aria-label="Difficulty">
+          <button class="difficulty-option" type="button" data-difficulty="easy" aria-pressed="false"><span class="difficulty-icon">✦</span><span><strong>Easy</strong><small>More time to react</small></span><i class="option-check"></i></button>
+          <button class="difficulty-option" type="button" data-difficulty="tough" aria-pressed="false"><span class="difficulty-icon">✦✦✦</span><span><strong>Tough</strong><small>Quicker shots, sharper saves</small></span><i class="option-check"></i></button>
+        </div>
+        <button class="settings-done" id="settingsDone" type="button">DONE</button>
+      </dialog>
     </main>
-    <div class="result-overlay" id="resultOverlay" aria-hidden="true"><div class="result-card"><span class="result-icon" id="resultIcon">⚽</span><div class="result-kicker">SHOOTOUT COMPLETE</div><h2 id="resultTitle">WHAT A FINISH.</h2><p id="resultMessage">You kept your cool when it mattered.</p><button id="playAgain">PLAY AGAIN <span>↗</span></button></div></div>
-    <div class="toast" id="toast" aria-live="polite"></div>
   </body>
 </html>
